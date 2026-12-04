@@ -1,0 +1,10 @@
+{
+  "vpn_host": "vpn.example.net",
+  "vpn_port": 51825,
+  "vpn_cidr": "10.91.0.0/24",
+  "allowed_networks": ["10.50.0.0/24", "10.51.0.0/24"],
+  "dashboard_name": "localhost",
+  "dashboard_bind": "127.0.0.1",
+  "dashboard_port": 8443,
+  "admin_user": "admin"
+}

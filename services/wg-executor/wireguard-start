@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+# Install the same fail-closed gates the controller validates before reconciliation.
+vpn_cidr=$(sed -n 's/^Address = //p' /etc/wireguard/wg0.conf)
+test -n "$vpn_cidr"
+iptables -I FORWARD 1 -i wg0 -s "$vpn_cidr" -m comment --comment ZVPN_BOOTSTRAP_FORWARD_SOURCE -j DROP
+iptables -I FORWARD 1 -o wg0 -d "$vpn_cidr" -m comment --comment ZVPN_BOOTSTRAP_FORWARD_DESTINATION -j DROP
+iptables -I INPUT 1 -i wg0 -s "$vpn_cidr" -m comment --comment ZVPN_BOOTSTRAP_INPUT -j DROP
+wg-quick up wg0
+trap 'wg-quick down wg0 || true; exit 0' INT TERM
+while true; do sleep 3600 & wait "$!"; done

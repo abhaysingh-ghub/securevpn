@@ -1,0 +1,24 @@
+.vx-contributors-action {
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.vx-contributors-vpn {
+  color: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vx-contributors-vpn {
+    animation: vx-contributors-vpn-colour 10s steps(1, end) infinite;
+  }
+}
+
+@keyframes vx-contributors-vpn-colour {
+  0%, 100% { color: light-dark(#bd2339, #ff565f); }
+  20% { color: light-dark(#a8500b, #ff9e3d); }
+  40% { color: light-dark(#447408, #a2f536); }
+  60% { color: light-dark(#a92979, #ff68c5); }
+  80% { color: light-dark(#866300, #ffe65a); }
+}

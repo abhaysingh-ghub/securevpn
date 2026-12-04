@@ -1,0 +1,9 @@
+services:
+  wireguard:
+    build: ./services/wg-executor
+  controller:
+    build: ./services/controller
+  api:
+    build: ./services/api
+  dashboard:
+    build: ./services/frontend

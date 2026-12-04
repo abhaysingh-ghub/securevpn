@@ -1,0 +1,43 @@
+.zvpn-table-layout { position: relative; }
+.zvpn-table-tools { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:10px 16px; border-top:1px solid #e2e8f0; background:#f8fafc; color:#475569; font-size:12px; }
+.zvpn-table-tools button { color:#1d4ed8; font-weight:600; padding:4px 8px; border:1px solid #cbd5e1; border-radius:6px; background:white; cursor:pointer; }
+.zvpn-table-tools button:hover { background:#eff6ff; }
+.zvpn-user-scrollport { position:relative; isolation:isolate; overflow:auto; overscroll-behavior-y:contain; padding-bottom:20px; scrollbar-width:auto; scrollbar-color:auto; }
+#vpn-users-scrollport.zvpn-user-scrollport { scrollbar-width:auto !important; scrollbar-color:auto !important; }
+.zvpn-user-scrollport::-webkit-scrollbar { width:10px; height:0; }
+.zvpn-user-scrollport::-webkit-scrollbar-track { background:#edf0f4; }
+.zvpn-user-scrollport::-webkit-scrollbar-thumb { background:#b5beca; border:2px solid #edf0f4; border-radius:8px; }
+.zvpn-user-scrollport:focus-visible { outline:2px solid #3b82f6; outline-offset:2px; }
+.zvpn-users-grid { table-layout:fixed; border-collapse:separate; border-spacing:0; text-align:left; }
+.zvpn-users-grid > thead > tr > th { position:sticky; top:0; z-index:5; height:58px; padding:14px 20px 14px 14px; background:#f3f6fa; color:#334155; font-size:12px; line-height:1.4; font-weight:700; letter-spacing:.04em; text-transform:uppercase; border-right:1px solid #e2e8f0; border-bottom:1px solid #d8e0e9; overflow-wrap:anywhere; vertical-align:middle; }
+.zvpn-users-grid > thead > tr > th:first-child { padding:12px; }
+.zvpn-users-grid > tbody > tr > td { padding:16px 14px; border-right:1px solid #e2e8f0; border-bottom:1px solid #e2e8f0; background:#fff; font-size:13px; vertical-align:top; overflow-wrap:anywhere; }
+.zvpn-users-grid > tbody > tr:nth-child(even) > td { background:#f8fafc; }
+.zvpn-users-grid > tbody > tr:hover > td { background:#f5f8fc; }
+.zvpn-users-grid > tbody > tr > td > * { min-width:0; max-width:100%; }
+.zvpn-users-grid > tbody > tr > td:first-child { padding:16px 12px; }
+.zvpn-users-grid > thead > tr > th:first-child,
+.zvpn-users-grid > tbody > tr > td:first-child { position:sticky; left:0; z-index:3; }
+.zvpn-users-grid > thead > tr > th:nth-child(2),
+.zvpn-users-grid > tbody > tr > td:nth-child(2) { position:sticky; left:44px; z-index:3; box-shadow:1px 0 0 #e2e8f0; }
+.zvpn-users-grid > thead > tr > th:first-child,
+.zvpn-users-grid > thead > tr > th:nth-child(2) { z-index:8; }
+.zvpn-users-grid > tbody > tr > td:nth-child(2) { font-weight:700; }
+.zvpn-users-grid > tbody > tr > td[colspan] { position:static; text-align:left; }
+.zvpn-users-grid > tbody > tr > td:nth-child(7) details > div { overflow-wrap:anywhere; }
+.zvpn-column-grip { position:absolute; right:-5px; top:0; width:12px; height:100%; display:flex; align-items:center; justify-content:center; color:#a8b4c3; cursor:col-resize; touch-action:none; z-index:10; font-size:19px; font-weight:700; user-select:none; }
+.zvpn-column-grip:hover,.zvpn-column-grip:focus-visible,.zvpn-column-grip[data-active="true"] { background:#e2e8f0; color:#64748b; outline:1px solid #cbd5e1; outline-offset:-2px; }
+.zvpn-column-grip[data-active="true"]::after { content:''; position:absolute; left:5px; top:0; width:1px; height:100vh; background:#b6c2d1; pointer-events:none; }
+.zvpn-table-resizing,.zvpn-table-resizing * { cursor:col-resize !important; user-select:none !important; }
+/* Only this native scrollbar is visible; the table scrollport stays synchronized. */
+.zvpn-table-dock { position:fixed; z-index:40; display:flex; padding:0; border:1px solid #e2e8f0; background:#f8fafc; }
+.zvpn-column-scrollbar { flex:1 1 0; min-width:0; height:18px; overflow-x:scroll; overflow-y:hidden; scrollbar-color:#b5beca #edf0f4; scrollbar-width:auto; }
+.zvpn-column-scrollbar::-webkit-scrollbar { height:16px; }
+.zvpn-column-scrollbar::-webkit-scrollbar-track { background:#edf0f4; }
+.zvpn-column-scrollbar::-webkit-scrollbar-thumb { background:#b5beca; border:3px solid #edf0f4; border-radius:8px; }
+.zvpn-column-scrollbar:focus-visible { outline:2px solid #94a3b8; outline-offset:2px; }
+@media (max-width:640px) {
+  /* Leave room to read detail cards in a narrow browser panel. */
+  .zvpn-users-grid > tbody > tr > td:nth-child(2) { position:static; box-shadow:none; }
+  .zvpn-users-grid > thead > tr > th:nth-child(2) { left:auto; z-index:5; box-shadow:none; }
+}

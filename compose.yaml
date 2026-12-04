@@ -1,0 +1,189 @@
+name: securevpn
+
+x-app: &app
+  image: ${SECUREVPN_IMAGE_PREFIX:-securevpn-local}/api:${SECUREVPN_VERSION:-0.1.1}
+  user: '10001:10001'
+  group_add: ['10003']
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment:
+    DB_HOST: postgres
+    DB_NAME: zerohackvpn
+    DB_USER: zvpn_app
+    POSTGRES_PASSWORD_FILE: /run/secrets/postgres_app_password
+    SECUREVPN_DIRECT_ENDPOINT: ${SECUREVPN_DIRECT_ENDPOINT:?Set the direct endpoint with the installer}
+  volumes:
+    - ${SECUREVPN_STATE:?Run the SecureVPN installer}/secrets/postgres_app_password:/run/secrets/postgres_app_password:ro
+    - ${SECUREVPN_STATE}/secrets/controller_credential_master_key:/run/secrets/controller_credential_master_key:ro
+    - ${SECUREVPN_STATE}/etc/bulk-template.csv:/run/bulk-template/ZerohackVPN_Client_Creation_Sheet.csv:ro
+  networks: [database]
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:18.6-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zerohackvpn
+      POSTGRES_USER: zvpn_dbadmin
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+    volumes:
+      - database_data:/var/lib/postgresql
+      - ${SECUREVPN_STATE}/secrets/postgres_admin_password:/run/secrets/postgres_admin_password:ro
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U zvpn_dbadmin -d zerohackvpn']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  database-init:
+    image: postgres:18.6-bookworm
+    profiles: [setup]
+    entrypoint: [/bin/sh, /package/init.sh]
+    volumes:
+      - ./database:/package:ro
+      - ${SECUREVPN_STATE}/bootstrap:/run/bootstrap:ro
+      - ${SECUREVPN_STATE}/secrets/postgres_admin_password:/run/secrets/postgres_admin_password:ro
+      - ${SECUREVPN_STATE}/secrets/postgres_app_password:/run/secrets/postgres_app_password:ro
+      - ${SECUREVPN_STATE}/secrets/postgres_controller_password:/run/secrets/postgres_controller_password:ro
+    networks: [database]
+
+  wireguard:
+    image: ${SECUREVPN_IMAGE_PREFIX:-securevpn-local}/vpn-runtime:${SECUREVPN_VERSION:-0.1.1}
+    entrypoint: [/usr/local/sbin/wireguard-start]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt: [no-new-privileges:true]
+    sysctls:
+      net.ipv4.ip_forward: '1'
+    ports:
+      - '${SECUREVPN_VPN_PORT:-51825}:${SECUREVPN_VPN_PORT:-51825}/udp'
+    volumes:
+      - ${SECUREVPN_STATE}/wireguard:/etc/wireguard:ro
+    networks: [vpn_edge]
+    healthcheck:
+      test: [CMD-SHELL, 'wg show wg0 >/dev/null && ip link show wg0 | grep -q "mtu 1280"']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  executor:
+    image: ${SECUREVPN_IMAGE_PREFIX:-securevpn-local}/vpn-runtime:${SECUREVPN_VERSION:-0.1.1}
+    user: '0:10002'
+    command: [python3, /opt/zvpn-executor/executor.py]
+    restart: unless-stopped
+    network_mode: service:wireguard
+    depends_on:
+      wireguard:
+        condition: service_healthy
+        restart: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt: [no-new-privileges:true]
+    environment:
+      VPN_CIDR: ${SECUREVPN_VPN_CIDR:-10.91.0.0/24}
+      VPN_SERVER_IP: ${SECUREVPN_VPN_IP:-10.91.0.1}
+    volumes:
+      - ${SECUREVPN_STATE}/executor:/run/zvpn-executor
+    healthcheck:
+      test: [CMD-SHELL, 'wg show wg0 >/dev/null && test -S /run/zvpn-executor/executor.sock']
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  controller:
+    image: ${SECUREVPN_IMAGE_PREFIX:-securevpn-local}/controller:${SECUREVPN_VERSION:-0.1.1}
+    user: '10002:10002'
+    group_add: ['10003']
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      DB_HOST: postgres
+      DB_NAME: zerohackvpn
+      DB_USER: zvpn_controller
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_controller_password
+      WORKER_ENABLED: 'true'
+      POLL_INTERVAL_SECONDS: '2'
+    volumes:
+      - ${SECUREVPN_STATE}/secrets/postgres_controller_password:/run/secrets/postgres_controller_password:ro
+      - ${SECUREVPN_STATE}/secrets/controller_credential_master_key:/run/secrets/controller_credential_master_key:ro
+      - ${SECUREVPN_STATE}/executor:/run/zvpn-executor
+    networks: [database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      executor:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: [CMD, python, /opt/zerohackvpn-controller/controller.py, --healthcheck]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+
+  api:
+    <<: *app
+    networks: [database, management]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3).read()"]
+      interval: 8s
+      timeout: 4s
+      retries: 12
+
+  bulk-worker:
+    <<: *app
+    command: [python, -m, app.scripts.bulk_csv_worker]
+    healthcheck:
+      test: [CMD, python, -c, "import time; from pathlib import Path; assert time.time()-float(Path('/tmp/bulk-worker-ready').read_text())<120"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+
+  access-expiry-worker:
+    <<: *app
+    command: [python, -m, app.scripts.access_expiry_worker]
+    healthcheck:
+      test: [CMD, python, -c, "import time; from pathlib import Path; assert time.time()-float(Path('/tmp/access-expiry-ready').read_text())<30"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+
+  dashboard:
+    image: ${SECUREVPN_IMAGE_PREFIX:-securevpn-local}/dashboard:${SECUREVPN_VERSION:-0.1.1}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '${SECUREVPN_DASHBOARD_BIND:-127.0.0.1}:${SECUREVPN_DASHBOARD_PORT:-8443}:8443/tcp'
+    volumes:
+      - ${SECUREVPN_STATE}/tls:/etc/securevpn/tls:ro
+    networks: [management]
+
+networks:
+  database:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SECUREVPN_BRIDGE_DB:-198.18.0.0/28}
+  management:
+    ipam:
+      config:
+        - subnet: ${SECUREVPN_BRIDGE_UI:-198.18.0.16/28}
+  vpn_edge:
+    ipam:
+      config:
+        - subnet: ${SECUREVPN_BRIDGE_EDGE:-198.18.0.32/28}
+
+volumes:
+  database_data: {}
