@@ -1,24 +1,25 @@
-import json
-from copy import deepcopy
 from datetime import datetime, timezone
+import json
 from pathlib import Path
+
 
 SNAPSHOT = Path('/run/infrastructure/health.json')
 
 
 def present(snapshot, now):
-    data = deepcopy(snapshot)
-    at = datetime.fromisoformat(data['collected_at'])
-    age = (now - at).total_seconds()
-    stale = age < -5 or age > 20
-    data['stale'] = stale
-    data['server_time_utc'] = now.isoformat()
-    if stale:
-        data['running_containers'] = None
-        for component in data['components']:
-            component['status'] = 'unknown'
-            component['detail'] = 'Monitoring data is stale; use Refresh to retry'
-    return data
+    collected_at = datetime.fromisoformat(snapshot['collected_at'])
+    age = (now - collected_at).total_seconds()
+    interval = snapshot['interval_seconds']
+    stale = age < -5 or age > 2 * interval
+    return {
+        'collected_at': snapshot['collected_at'],
+        'interval_seconds': interval,
+        'server_time_utc': now.isoformat(),
+        'stale': stale,
+        'vpn_endpoint': snapshot['vpn_endpoint'],
+        'host': None if stale else snapshot['host'],
+        'services': None if stale else snapshot['services'],
+    }
 
 
 def get_infrastructure():
@@ -26,6 +27,7 @@ def get_infrastructure():
     try:
         return present(json.loads(SNAPSHOT.read_text()), now)
     except (OSError, ValueError, KeyError, TypeError):
-        return dict(collected_at=None, interval_seconds=5, running_containers=None, stale=True,
-                    server_time_utc=now.isoformat(), components=[dict(id='collector', name='Infrastructure monitoring',
-                    kind='Collector', addresses=[], status='unknown', detail='Monitoring data unavailable')])
+        return {
+            'collected_at': None, 'interval_seconds': 10, 'server_time_utc': now.isoformat(),
+            'stale': True, 'vpn_endpoint': None, 'host': None, 'services': None,
+        }

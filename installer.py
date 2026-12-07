@@ -18,12 +18,13 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 
+from infrastructure_monitor import RUNTIME_SERVICES as SERVICES
+
 
 PACKAGE = Path(__file__).resolve().parent
 STATE = Path('/var/lib/securevpn')
-VERSION = '0.1.2'
+VERSION = '0.1.3'
 UBUNTU_LTS_VERSIONS = ('24.04', '26.04')
-SERVICES = ('wireguard', 'executor', 'controller', 'api', 'bulk-worker', 'access-expiry-worker', 'dashboard')
 
 
 def run(*args, capture=False, input_text=None, check=True, cwd=None):
@@ -226,6 +227,7 @@ def file_write(path, data, mode=0o600, uid=0, gid=0):
 def prepare_files(state, config):
     for name in ('etc', 'secrets', 'wireguard', 'executor', 'tls', 'bootstrap', 'package'):
         (state / name).mkdir(mode=0o700, exist_ok=True)
+    (state / 'infrastructure').mkdir(mode=0o755, exist_ok=True)
     socket_dir = state / 'executor'
     os.chown(socket_dir, 0, 10002)
     socket_dir.chmod(0o750)
@@ -286,7 +288,7 @@ def compose(state, *args, build=False, check=True):
 
 def stage_package(state):
     root = state / 'package'
-    for name in ('compose.yaml', 'compose.build.yaml'):
+    for name in ('compose.yaml', 'compose.build.yaml', 'infrastructure_monitor.py'):
         shutil.copyfile(PACKAGE / name, root / name)
     for name in ('database', 'services'):
         shutil.copytree(PACKAGE / name, root / name, dirs_exist_ok=True,
@@ -327,6 +329,15 @@ def seed(state, config, password):
         file_write(bootstrap, json.dumps({**config, 'admin_hash': password_hash, 'vpn_public_key': public_key}))
     compose(state, 'run', '--rm', '--no-deps', 'database-init')
     bootstrap.unlink()
+
+
+def install_infrastructure_monitor():
+    service = 'securevpn-infrastructure.service'
+    unit = Path('/etc/systemd/system') / service
+    file_write(unit, (PACKAGE / 'config' / service).read_bytes(), mode=0o644)
+    run('systemctl', 'daemon-reload')
+    run('systemctl', 'enable', service)
+    run('systemctl', 'restart', service)
 
 
 def dashboard_status(config):
@@ -384,6 +395,7 @@ def install(args):
         seed(STATE, config, password)
         compose(STATE, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '120', *SERVICES)
         dashboard_status(config)
+        install_infrastructure_monitor()
         file_write(STATE / '.ready', VERSION + '\n')
 
 
