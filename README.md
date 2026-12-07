@@ -1,6 +1,6 @@
 # SECUREVPN base package
 
-Version `0.1.1` is a fresh-install pilot for Ubuntu Server 24.04 LTS and 26.04 LTS. It installs WireGuard, the SECUREVPN dashboard, PostgreSQL, the policy controller and executor, bulk provisioning, and the access-expiry worker. It includes core service logs and health checks. Email, S3 backup, ISP failover, and extended monitoring require later modules. This package does not migrate an existing production server.
+Version `0.1.2` is a fresh-install pilot for Ubuntu Server 24.04 LTS and 26.04 LTS. It installs WireGuard, the SECUREVPN dashboard, PostgreSQL, the policy controller and executor, bulk provisioning, and the access-expiry worker. It includes core service logs and health checks. Email, S3 backup, ISP failover, and extended monitoring require later modules. This package does not migrate an existing production server.
 
 ## Install on the cloud test VM
 
@@ -65,7 +65,7 @@ The workflow builds the four images on the main branch. Once the cloud pilot pas
 
 ```bash
 sudo python3 installer.py install \
-  --image-prefix ghcr.io/YOUR-ACCOUNT/securevpn --image-version 0.1.1
+  --image-prefix ghcr.io/YOUR-ACCOUNT/securevpn --image-version 0.1.2
 ```
 
 Use lowercase for the registry owner and repository. The pilot installer builds locally by default, so GitHub hosting and registry credentials are optional for the first VM test.

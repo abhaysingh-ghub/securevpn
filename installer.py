@@ -21,7 +21,7 @@ from tempfile import NamedTemporaryFile
 
 PACKAGE = Path(__file__).resolve().parent
 STATE = Path('/var/lib/securevpn')
-VERSION = '0.1.1'
+VERSION = '0.1.2'
 UBUNTU_LTS_VERSIONS = ('24.04', '26.04')
 SERVICES = ('wireguard', 'executor', 'controller', 'api', 'bulk-worker', 'access-expiry-worker', 'dashboard')
 
