@@ -1,6 +1,6 @@
 # SECUREVPN base package
 
-Version `0.1.2` is a fresh-install pilot for Ubuntu Server 24.04 LTS and 26.04 LTS. It installs WireGuard, the SECUREVPN dashboard, PostgreSQL, the policy controller and executor, bulk provisioning, and the access-expiry worker. It includes core service logs and health checks. Email, S3 backup, ISP failover, and extended monitoring require later modules. This package does not migrate an existing production server.
+Version `0.1.3` is a fresh-install pilot for Ubuntu Server 24.04 LTS and 26.04 LTS. It installs WireGuard, the SECUREVPN dashboard, PostgreSQL, the policy controller and executor, bulk provisioning, and the access-expiry worker. It includes core service logs, health checks, and local infrastructure monitoring. Email, S3 backup, and ISP failover require later modules. This package does not migrate an existing production server.
 
 ## Install on the cloud test VM
 
@@ -29,6 +29,7 @@ The prerequisite check verifies the Ubuntu version, CPU architecture, Docker and
 2. Connect from an external client. Open the allowed test application, transfer a large file, and verify that an unallowed destination remains blocked. Check that the dashboard reports the peer and its handshake.
 3. Verify the bulk workflow with one disposable entry in the generated template. Use a free VPN IP shown by the dashboard. Create, download, and delete only that disposable entry.
 4. Reboot the VM. Check `sudo python3 installer.py status`, reconnect using the same test config, and run `sudo python3 installer.py install` again. The installer uses the saved deployment and keeps its keys and database.
+5. Open **Infrastructure**. It should show the Ubuntu VM's detected local IPv4 address, configured VPN endpoint, CPU, RAM, disk containing SECUREVPN state, uptime, and the eight SECUREVPN Docker services. The installer starts `securevpn-infrastructure.service`, which refreshes the local snapshot about every ten seconds. No monitoring address is required.
 
 If initialization stops, inspect the displayed service error and run the same installer again from the same package. For logs on the test VM, use:
 
@@ -65,7 +66,7 @@ The workflow builds the four images on the main branch. Once the cloud pilot pas
 
 ```bash
 sudo python3 installer.py install \
-  --image-prefix ghcr.io/YOUR-ACCOUNT/securevpn --image-version 0.1.2
+  --image-prefix ghcr.io/YOUR-ACCOUNT/securevpn --image-version 0.1.3
 ```
 
 Use lowercase for the registry owner and repository. The pilot installer builds locally by default, so GitHub hosting and registry credentials are optional for the first VM test.
