@@ -5,9 +5,10 @@ Version `0.1.3` is a fresh-install pilot for Ubuntu Server 24.04 LTS and 26.04 L
 ## Install on the cloud test VM
 
 1. Use a clean Ubuntu Server 24.04 LTS or 26.04 LTS VM. Provide a public IPv4 address or DNS name that reaches the VM's chosen WireGuard UDP port. Allow inbound UDP on that port in the cloud firewall. Allow SSH only from your administration network. If a target resource lives on a private network, the VM itself must be routed to it.
-2. Copy or clone the package to that VM. Run the installer from the package directory.
+2. Copy or clone the package to that VM. Install Python 3 if the VM does not have it, then run the installer from the package directory.
 
    ```bash
+   sudo apt update && sudo apt install -y python3
    sudo python3 installer.py doctor --install-deps
    sudo python3 installer.py install
    sudo python3 installer.py status
