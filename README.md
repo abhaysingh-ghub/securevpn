@@ -71,3 +71,20 @@ sudo python3 installer.py install \
 ```
 
 Use lowercase for the registry owner and repository. The pilot installer builds locally by default, so GitHub hosting and registry credentials are optional for the first VM test.
+
+## Uninstall
+
+To remove SECUREVPN completely from a server, run the uninstall command from the package directory:
+
+```bash
+sudo python3 installer.py uninstall
+```
+
+The command lists what it will delete and asks you to type `uninstall` to confirm. It removes:
+
+- The SECUREVPN containers, the database volume with all VPN users and policies, and the SECUREVPN Docker networks
+- The SECUREVPN images, and the PostgreSQL image if no other container uses it
+- The `securevpn-infrastructure.service` monitor
+- `/var/lib/securevpn`, which holds the WireGuard server keys, TLS certificate, secrets and settings
+
+Docker, the packages installed by `doctor --install-deps`, and all other containers, volumes, networks and images stay unchanged. Only Docker resources labeled as part of the `securevpn` Compose project are removed. Existing VPN client configurations stop working, and the deletion cannot be undone. Back up `/var/lib/securevpn` and the database first if you might need them again. For scripted removal, add `--yes` to skip the confirmation. When the command finishes, you can delete the package directory itself.

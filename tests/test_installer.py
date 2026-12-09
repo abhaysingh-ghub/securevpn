@@ -1,7 +1,12 @@
+import argparse
 import ast
 import importlib.util
+import io
 import json
 from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -75,6 +80,93 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual({role['name'] for role in rbac['roles']}, {'SuperAdmin','VPNOperator','ReadOnly'})
         controller = (ROOT/'services/controller/controller.py').read_text(encoding='utf-8')
         self.assertIn('"MTU = 1280"', controller)
+
+
+class FakeDocker:
+    """Record installer commands and answer docker queries for SECUREVPN resources only."""
+
+    def __init__(self, in_use=()):
+        self.calls, self.in_use = [], set(in_use)
+
+    def __call__(self, *args, capture=False, input_text=None, check=True, cwd=None):
+        self.calls.append(args)
+        output, code = '', 0
+        label = f'label=com.docker.compose.project={installer.COMPOSE_PROJECT}'
+        if args[:2] == ('docker', 'ps') and label in args:
+            output = 'c1\nc2\n'
+        elif args[:3] == ('docker', 'volume', 'ls') and label in args:
+            output = 'securevpn_database_data\n'
+        elif args[:3] == ('docker', 'network', 'ls') and label in args:
+            output = 'n1\nn2\nn3\n'
+        elif args[:3] == ('docker', 'image', 'ls'):
+            output = {'securevpn-local/api': 'securevpn-local/api:0.1.3\n',
+                      'securevpn-local/dashboard': 'securevpn-local/dashboard:0.1.2\nsecurevpn-local/dashboard:<none>\n'}.get(args[-1], '')
+        elif args[:3] == ('docker', 'image', 'rm') and args[3] in self.in_use:
+            code = 1
+        return subprocess.CompletedProcess(args, code, output, '')
+
+
+class UninstallTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        self.state, self.unit = root / 'securevpn', root / 'securevpn-infrastructure.service'
+        (self.state / 'secrets').mkdir(parents=True)
+        (self.state / 'install.json').write_text(json.dumps({'image_prefix': 'securevpn-local', 'version': '0.1.3'}))
+        self.unit.write_text('[Unit]\n')
+        for name, value in (('STATE', self.state), ('MONITOR_UNIT', self.unit)):
+            patcher = patch.object(installer, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def uninstall(self, fake, yes=True, typed=''):
+        with patch.object(installer, 'run', fake), patch('builtins.input', return_value=typed), \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            installer.uninstall(argparse.Namespace(yes=yes))
+        return output.getvalue()
+
+    def test_removes_only_securevpn_resources(self):
+        fake = FakeDocker(in_use={'postgres:18.6-bookworm'})
+        output = self.uninstall(fake)
+        label = f'label=com.docker.compose.project={installer.COMPOSE_PROJECT}'
+        for query in [call for call in fake.calls if call[1:2] == ('ps',) or call[2:3] == ('ls',) and call[1] in ('volume', 'network')]:
+            self.assertIn(label, query)
+        self.assertIn(('docker', 'rm', '-f', 'c1', 'c2'), fake.calls)
+        self.assertIn(('docker', 'volume', 'rm', 'securevpn_database_data'), fake.calls)
+        self.assertIn(('docker', 'network', 'rm', 'n1', 'n2', 'n3'), fake.calls)
+        removed_images = [call[3] for call in fake.calls if call[1:3] == ('image', 'rm')]
+        self.assertEqual(removed_images, ['securevpn-local/api:0.1.3', 'securevpn-local/dashboard:0.1.2', 'postgres:18.6-bookworm'])
+        self.assertFalse(any('--force' in call or '-f' in call for call in fake.calls if call[1:3] == ('image', 'rm')))
+        self.assertFalse(any(call[1:2] in (('system',), ('builder',)) or 'prune' in call for call in fake.calls))
+        self.assertFalse(any(call[:1] == ('apt-get',) for call in fake.calls))
+        self.assertIn(('systemctl', 'disable', '--now', installer.MONITOR_SERVICE), fake.calls)
+        self.assertIn('Kept image postgres:18.6-bookworm', output)
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.unit.exists())
+
+    def test_confirmation_is_required(self):
+        fake = FakeDocker()
+        output = self.uninstall(fake, yes=False, typed='yes')
+        self.assertIn('Uninstall cancelled', output)
+        self.assertTrue(self.state.exists())
+        self.assertTrue(self.unit.exists())
+        self.assertFalse(any('rm' in call or 'disable' in call for call in fake.calls))
+
+    def test_typed_confirmation_uninstalls(self):
+        self.uninstall(FakeDocker(), yes=False, typed='uninstall')
+        self.assertFalse(self.state.exists())
+
+    def test_nothing_installed(self):
+        shutil.rmtree(self.state)
+        self.unit.unlink()
+        fake = FakeDocker()
+        with patch.object(installer, 'available', return_value=False):
+            output = self.uninstall(fake)
+        self.assertIn('not installed', output)
+        self.assertEqual(fake.calls, [])
 
 
 if __name__ == '__main__':
