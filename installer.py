@@ -23,7 +23,7 @@ from infrastructure_monitor import RUNTIME_SERVICES as SERVICES
 
 PACKAGE = Path(__file__).resolve().parent
 STATE = Path('/var/lib/securevpn')
-VERSION = '0.1.3'
+VERSION = '0.1.4'
 UBUNTU_LTS_VERSIONS = ('24.04', '26.04')
 COMPOSE_PROJECT = 'securevpn'
 MONITOR_SERVICE = 'securevpn-infrastructure.service'
