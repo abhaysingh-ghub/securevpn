@@ -25,6 +25,11 @@ PACKAGE = Path(__file__).resolve().parent
 STATE = Path('/var/lib/securevpn')
 VERSION = '0.1.3'
 UBUNTU_LTS_VERSIONS = ('24.04', '26.04')
+COMPOSE_PROJECT = 'securevpn'
+MONITOR_SERVICE = 'securevpn-infrastructure.service'
+MONITOR_UNIT = Path('/etc/systemd/system') / MONITOR_SERVICE
+IMAGE_NAMES = ('api', 'controller', 'vpn-runtime', 'dashboard')
+SHARED_IMAGES = ('postgres:18.6-bookworm',)
 
 
 def run(*args, capture=False, input_text=None, check=True, cwd=None):
@@ -332,12 +337,98 @@ def seed(state, config, password):
 
 
 def install_infrastructure_monitor():
-    service = 'securevpn-infrastructure.service'
-    unit = Path('/etc/systemd/system') / service
-    file_write(unit, (PACKAGE / 'config' / service).read_bytes(), mode=0o644)
+    file_write(MONITOR_UNIT, (PACKAGE / 'config' / MONITOR_SERVICE).read_bytes(), mode=0o644)
     run('systemctl', 'daemon-reload')
-    run('systemctl', 'enable', service)
-    run('systemctl', 'restart', service)
+    run('systemctl', 'enable', MONITOR_SERVICE)
+    run('systemctl', 'restart', MONITOR_SERVICE)
+
+
+def docker_lines(*args):
+    return run('docker', *args, capture=True).stdout.split()
+
+
+def securevpn_image_repositories(config):
+    prefixes = {'securevpn-local', (config or {}).get('image_prefix') or 'securevpn-local'}
+    return sorted(f'{prefix}/{name}' for prefix in prefixes for name in IMAGE_NAMES)
+
+
+def uninstall(args):
+    """Remove only SECUREVPN: its containers, volume, networks, images, monitor service and state."""
+    label = f'label=com.docker.compose.project={COMPOSE_PROJECT}'
+    config = None
+    if (STATE / 'install.json').is_file():
+        try:
+            config = json.loads((STATE / 'install.json').read_text())
+        except ValueError:
+            print('The saved install.json is unreadable. Default SECUREVPN image names are used.')
+    docker_ready = available('docker', 'info')
+    if not docker_ready:
+        print('Docker is not running or not installed. SECUREVPN containers, volumes, networks and images are skipped.')
+    found = STATE.exists() or MONITOR_UNIT.exists()
+    if docker_ready:
+        found = found or bool(docker_lines('ps', '-aq', '--filter', label) or docker_lines('volume', 'ls', '-q', '--filter', label))
+    if not found:
+        print('SECUREVPN is not installed on this server. Nothing was removed.')
+        return
+
+    print('This permanently removes SECUREVPN from this server:\n'
+          '  - SECUREVPN containers, the database volume with all VPN users and policies, and SECUREVPN Docker networks\n'
+          '  - SECUREVPN images, and the PostgreSQL image if no other container uses it\n'
+          f'  - {MONITOR_SERVICE}\n'
+          f'  - {STATE} (WireGuard server keys, TLS certificate, secrets and settings)\n'
+          'Docker and all other containers, volumes, networks and images are not changed.\n'
+          'Existing VPN client configurations stop working. Back up the state first if you may need it again.')
+    if not args.yes and ask("Type 'uninstall' to continue").strip() != 'uninstall':
+        print('Uninstall cancelled. Nothing was removed.')
+        return
+
+    lock = None
+    if (STATE / '.install.lock').is_file():
+        import fcntl
+        lock = (STATE / '.install.lock').open('a')
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.close()
+            raise ValueError('A SECUREVPN installation is in progress. Let it finish, then run uninstall again.') from None
+    try:
+        if MONITOR_UNIT.exists():
+            run('systemctl', 'disable', '--now', MONITOR_SERVICE, check=False)
+            MONITOR_UNIT.unlink()
+            run('systemctl', 'daemon-reload')
+            run('systemctl', 'reset-failed', MONITOR_SERVICE, check=False)
+            print(f'Removed {MONITOR_SERVICE}.')
+
+        if docker_ready:
+            for kind, list_args, remove_args in (('containers', ('ps', '-aq'), ('rm', '-f')),
+                                                 ('volumes', ('volume', 'ls', '-q'), ('volume', 'rm')),
+                                                 ('networks', ('network', 'ls', '-q'), ('network', 'rm'))):
+                items = docker_lines(*list_args, '--filter', label)
+                if items:
+                    run('docker', *remove_args, *items)
+                    print(f'Removed {len(items)} SECUREVPN Docker {kind}.')
+
+            images = [image for repository in securevpn_image_repositories(config)
+                      for image in docker_lines('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', repository)
+                      if not image.endswith(':<none>')]
+            images += [image for image in SHARED_IMAGES if available('docker', 'image', 'inspect', image)]
+            for image in images:
+                # Without --force, Docker refuses to remove an image that another container still uses.
+                if run('docker', 'image', 'rm', image, capture=True, check=False).returncode == 0:
+                    print(f'Removed image {image}.')
+                else:
+                    print(f'Kept image {image} because another container uses it.')
+
+        if STATE.is_symlink():
+            raise ValueError(f'{STATE} is a symbolic link. Remove it manually after checking its target.')
+        if STATE.exists():
+            shutil.rmtree(STATE)
+            print(f'Removed {STATE}.')
+    finally:
+        if lock:
+            lock.close()
+    print('SECUREVPN was uninstalled. Docker and other workloads were left in place. '
+          f'You can delete the package directory {PACKAGE} when you no longer need it.')
 
 
 def dashboard_status(config):
@@ -414,6 +505,8 @@ def main():
     validate_answers = commands.add_parser('plan', help='Validate and show a non-secret answer file without installing')
     validate_answers.add_argument('answers', type=Path)
     commands.add_parser('status', help='Show the base stack and dashboard readiness')
+    remove = commands.add_parser('uninstall', help='Remove SECUREVPN and its data, leaving Docker and other containers')
+    remove.add_argument('--yes', action='store_true', help='Skip the typed confirmation')
     args = parser.parse_args()
     try:
         if args.command == 'plan':
@@ -433,6 +526,8 @@ def main():
             if args.image_version and not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.-]+)?', args.image_version):
                 raise ValueError('Use a version such as 0.1.0.')
             install(args)
+        elif args.command == 'uninstall':
+            uninstall(args)
         else:
             config = json.loads((STATE / 'install.json').read_text())
             compose(STATE, 'ps')
